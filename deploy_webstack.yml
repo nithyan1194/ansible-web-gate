@@ -1,0 +1,60 @@
+---
+- name: "PROJECT: Production Web Stack"
+  hosts: webservers
+  become: yes
+  
+  vars_files:
+    - vars/secrets.yml
+
+  vars:
+    web_pkg: "nginx"
+    doc_root: "/var/www/html"
+    admin_user: "webadmin"
+
+  tasks:
+    - name: "CORE: Install Web Server"
+      package:
+        name: "{{ web_pkg }}"
+        state: present
+        update_cache: yes
+
+    - name: "SEC: Create Administrative User"
+      user:
+        name: "{{ admin_user }}"
+        # This takes your vault password and hashes it for Linux on the fly
+        password: "{{ admin_password | password_hash('sha512') }}"
+        shell: /bin/bash
+        groups: sudo
+        append: yes
+
+    - name: "CONFIG: Deploy Dynamic Landing Page"
+      template:
+        src: system_report.j2
+        dest: "{{ doc_root }}/index.html"
+        mode: '0644'
+      notify: Restart Nginx
+
+    - name: "NET: Ensure UFW is installed"
+      package:
+        name: ufw
+        state: present
+
+    - name: "NET: Configure UFW Firewall (Ubuntu Only)"
+      ufw:
+        rule: allow
+        port: "{{ item }}"
+        proto: tcp
+      loop: ['80', '22']
+      when: ansible_distribution == "Ubuntu"
+
+    - name: "SRV: Ensure Nginx is Enabled"
+      service:
+        name: "{{ web_pkg }}"
+        state: started
+        enabled: yes
+
+  handlers:
+    - name: Restart Nginx
+      service:
+        name: "{{ web_pkg }}"
+        state: restarted
